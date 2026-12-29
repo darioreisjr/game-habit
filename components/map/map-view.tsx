@@ -1,9 +1,9 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { CompletionMessage } from '@/components/map/completion-message'
+import { CelebrationModal } from '@/components/map/celebration-modal'
 import { ConfettiCelebration } from '@/components/map/confetti-celebration'
 import { DailyProgressBanner } from '@/components/map/daily-progress-banner'
 import { HabitList } from '@/components/map/habit-list'
@@ -38,28 +38,25 @@ export function MapView({
 }: MapViewProps) {
   const router = useRouter()
   const [showConfetti, setShowConfetti] = useState(false)
+  const [showCelebrationModal, setShowCelebrationModal] = useState(false)
   const [justCompletedAll, setJustCompletedAll] = useState(false)
+  const [earnedCoinsToday, setEarnedCoinsToday] = useState(0)
 
   const handleAllCompleted = useCallback(() => {
     if (!justCompletedAll) {
       setShowConfetti(true)
+      setShowCelebrationModal(true)
       setJustCompletedAll(true)
     }
   }, [justCompletedAll])
 
-  const {
-    localCheckins,
-    localStats,
-    completingHabit,
-    completedHabitIds,
-    completeHabit,
-    setLocalStats,
-  } = useCompleteHabit({
-    initialCheckins: checkins,
-    initialStats: stats,
-    onAllCompleted: handleAllCompleted,
-    totalHabits: habits.length,
-  })
+  const { localStats, completingHabit, completedHabitIds, completeHabit, setLocalStats } =
+    useCompleteHabit({
+      initialCheckins: checkins,
+      initialStats: stats,
+      onAllCompleted: handleAllCompleted,
+      totalHabits: habits.length,
+    })
 
   // Subscribe to realtime stats updates
   useRealtimeStats({
@@ -71,9 +68,22 @@ export function MapView({
   // Check if all habits are completed on mount/update
   const progress = habits.length > 0 ? (completedHabitIds.size / habits.length) * 100 : 0
 
+  // Calculate earned coins today based on XP difference
+  const earnedXPToday = useMemo(() => {
+    return localStats.xp - stats.xp
+  }, [localStats.xp, stats.xp])
+
+  useEffect(() => {
+    const coinsDiff = localStats.coins - stats.coins
+    if (coinsDiff > 0) {
+      setEarnedCoinsToday(coinsDiff)
+    }
+  }, [localStats.coins, stats.coins])
+
   useEffect(() => {
     if (progress === 100 && habits.length > 0 && !justCompletedAll) {
       setShowConfetti(true)
+      setShowCelebrationModal(true)
       setJustCompletedAll(true)
     }
   }, [progress, habits.length, justCompletedAll])
@@ -100,6 +110,16 @@ export function MapView({
     <div className="min-h-screen md:ml-64">
       <ConfettiCelebration trigger={showConfetti} onComplete={() => setShowConfetti(false)} />
 
+      <CelebrationModal
+        isOpen={showCelebrationModal}
+        onClose={() => setShowCelebrationModal(false)}
+        habits={habits}
+        stats={localStats}
+        streak={streak}
+        earnedXP={earnedXPToday}
+        earnedCoins={earnedCoinsToday}
+      />
+
       <div className="max-w-2xl mx-auto p-4 md:p-6 md:py-8 space-y-6">
         <MapHeader profile={profile} stats={localStats} streak={streak} />
 
@@ -115,8 +135,6 @@ export function MapView({
           onArchiveHabit={handleArchiveHabit}
           onHabitCreated={() => router.refresh()}
         />
-
-        <CompletionMessage isVisible={progress === 100 && habits.length > 0} />
       </div>
 
       <AnimatedCoinsDisplay coins={localStats.coins} />
